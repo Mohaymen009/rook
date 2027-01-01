@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Tor window</title>
+<style>
+:root { color-scheme: light dark; }
+html { height: 100%; background: light-dark(#f4f6ff, #151932); }
+body { min-height: 100%; margin: 0; display: grid; align-items: center; box-sizing: border-box; padding: 40px max(24px, calc(50vw - 280px)); color: light-dark(#5a6596, #9aa5d2); font: 17px/25px "Segoe UI", system-ui, sans-serif;
+  background: linear-gradient(transparent 30%, light-dark(#f4f6ff, #151932) 95%), repeating-linear-gradient(90deg, light-dark(#c6cefc66, #2d3c7f66) 0 7.69vw, transparent 7.69vw 15.38vw, light-dark(#c6cefc33, #2d3c7f2e) 15.38vw 23.07vw, transparent 23.07vw 30.76vw); }
+svg { width: 52px; height: 52px; margin-left: -4px; fill: none; stroke: light-dark(#0a1a5c, #e3e6f2); stroke-width: 1.6; stroke-linecap: round; }
+h1 { margin: 14px 0 10px; color: light-dark(#0a1a5c, #e3e6f2); font-size: 36px; font-weight: 600; line-height: 1.15; letter-spacing: -.02em; }
+p { max-width: 54ch; margin: 0 0 12px; }
+b { color: light-dark(#0a1a5c, #e3e6f2); font-weight: 600; }
+</style>
+<main>
+<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M12 7a5 5 0 0 1 0 10"/></svg>
+<h1>You’re in a Tor window</h1>
+<p>Sites don’t see your IP address, and your internet provider can’t see which sites you visit here. Sites can still recognise you if you sign in, and can still tell this browser apart from others.</p>
+<p><b>If being identified would put you in danger, use Tor Browser.</b></p>
+<p>Everything except downloads is erased when you close this window.</p>
+</main>
+</html>

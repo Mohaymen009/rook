@@ -1,0 +1,25 @@
+name: Something doesn't work
+description: Report a bug in Rook
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Leave out passwords, private addresses and anything from your data folder.
+  - type: input
+    id: version
+    attributes: { label: Version, description: "Settings > About Rook", placeholder: "Rook 1.0.0, engine 0.23.4.1" }
+    validations: { required: true }
+  - type: dropdown
+    id: kind
+    attributes: { label: Installed or portable, options: [Installed, Portable, Built it myself] }
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes: { label: What happens, description: "What did you do, what happened, and what did you expect?" }
+    validations: { required: true }
+  - type: dropdown
+    id: blocker
+    attributes: { label: "Is it still there with the ad blocker off for that site?", options: [Not about a website, "Yes", "No", Didn't try] }
+  - type: input
+    id: windows
+    attributes: { label: Windows version, placeholder: "Windows 11 24H2" }

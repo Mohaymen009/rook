@@ -1,0 +1,11 @@
+name: Idea
+description: Suggest something for Rook
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes: { label: "What would you like to do?", description: "The thing you need, more than how it should be built." }
+    validations: { required: true }
+  - type: textarea
+    id: now
+    attributes: { label: "How do you do it now?" }

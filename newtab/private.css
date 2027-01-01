@@ -1,0 +1,9 @@
+html { background: #151932 !important; }
+body { min-height: 100vh; display: grid; align-items: center; background: linear-gradient(transparent 30%, #151932 95%), repeating-linear-gradient(90deg, #2d3c7f66 0 7.69vw, transparent 7.69vw 15.38vw, #2d3c7f2e 15.38vw 23.07vw, transparent 23.07vw 30.76vw); }
+body .content { width: min(600px, 100%); box-sizing: border-box; margin-top: 0; margin-bottom: 6vh; padding: 32px; color: #9aa5d2; font: 15px/23px "Segoe UI", system-ui, sans-serif; text-align: start; }
+body .icon { width: 64px; height: 64px; margin: 0 0 18px; padding: 0; filter: brightness(1.05); }
+body h1 { margin: 0 0 10px; color: #e3e6f2; font-size: 36px; font-weight: 600; line-height: 1.15; letter-spacing: -.02em; text-align: start; }
+body #subtitle { margin: 0 0 22px; font-size: 17px; line-height: 25px; }
+body #bulletpoints-wrapper { gap: 12px; }
+body .bulletpoints, body .bulletpoints.first { flex: 1 1 220px; margin: 0; padding: 14px 18px; border-radius: 14px; background: #2a315799; }
+body em { color: #e3e6f2; font-weight: 600; }

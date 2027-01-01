@@ -1,0 +1,44 @@
+[package]
+name = "rook"
+version = "1.0.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "A private, lightweight browser for Windows"
+repository = "https://github.com/Mohaymen009/rook"
+default-run = "rook"
+
+[[bin]]
+name = "rook"
+path = "src/main.rs"
+
+# Installs, updates and removes Rook. setup/pack.py adds the contents.
+[[bin]]
+name = "RookSetup"
+path = "setup/main.rs"
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+flate2 = "1"
+sha2 = "0.10"
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Graphics_GdiPlus", "Win32_Security",
+    "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO",
+    "Win32_System_JobObjects", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_Storage_Compression", "Win32_Storage_FileSystem",
+    "Win32_System_Registry", "Win32_UI_Controls", "Win32_UI_Shell", "Win32_UI_Shell_Common",
+] }
+
+[features]
+# Only for test copies: lets ROOK_SWITCHES pass options to the engine. Installed copies never accept them,
+# because a password stealer could use them to look inside the browser.
+testing = []
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[build-dependencies]
+winresource = "0.1"

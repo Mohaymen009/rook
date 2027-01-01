@@ -1,0 +1,151 @@
+
+! Rook: harder to notice. Sites look for an ad blocker by adding an empty box with an ad's name somewhere
+! off the page and checking whether it gets hidden. These rules go on hiding real ads, and leave such boxes alone.
+#@#.adSense
+##.adSense:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.adContent
+##.adContent:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ad_container
+##.ad_container:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.adBox
+##.adBox:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.bannerAds
+##.bannerAds:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ad_banner
+##.ad_banner:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ad-banners
+##.ad-banners:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.google-ads
+##.google-ads:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.google_ads
+##.google_ads:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.googleAd
+##.googleAd:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.AdContainer
+##.AdContainer:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.sponsored-ad
+##.sponsored-ad:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.sidebar_ad
+##.sidebar_ad:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.side-ad
+##.side-ad:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ad-sidebar
+##.ad-sidebar:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ad-top
+##.ad-top:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.top-ad
+##.top-ad:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.topAd
+##.topAd:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ad-header
+##.ad-header:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ad-leaderboard
+##.ad-leaderboard:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.leaderboard-ad
+##.leaderboard-ad:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ad-sense
+##.ad-sense:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ad-wrapper
+##.ad-wrapper:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ad_wrapper
+##.ad_wrapper:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.adWrapper
+##.adWrapper:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ad-block
+##.ad-block:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.adArea
+##.adArea:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ad-section
+##.ad-section:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ads-banner
+##.ads-banner:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ads-box
+##.ads-box:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ad-frame
+##.ad-frame:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.adframe
+##.adframe:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ad-728x90
+##.ad-728x90:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ad_300x250
+##.ad_300x250:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ad300x250
+##.ad300x250:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ad728x90
+##.ad728x90:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ad160
+##.ad160:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ad_160
+##.ad_160:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ad-body
+##.ad-body:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.adlink
+##.adlink:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.AdSense
+##.AdSense:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ADBox
+##.ADBox:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.adthrive-ad
+##.adthrive-ad:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ezoic-ad
+##.ezoic-ad:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ad-placement
+##.ad-placement:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.adbadge
+##.adbadge:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.BannerAd
+##.BannerAd:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@##ad_banner
+###ad_banner:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@##banner-ad
+###banner-ad:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@##ads1
+###ads1:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@##adContainer
+###adContainer:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@##ad-slot
+###ad-slot:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@##ad-wrapper
+###ad-wrapper:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@##ad-box
+###ad-box:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@##adbox
+###adbox:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@##adBox
+###adBox:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@##google_ads
+###google_ads:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@##google-ads
+###google-ads:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@##googleads
+###googleads:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@##adunit
+###adunit:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@##topAd
+###topAd:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@##top_ad
+###top_ad:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@##sidebar-ad
+###sidebar-ad:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@##text-ad
+###text-ad:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@##bannerAd
+###bannerAd:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@##banner_ads
+###banner_ads:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#[id^="google_ads_iframe_"]
+##[id^="google_ads_iframe_"]:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#[name^="google_ads_iframe"]
+##[name^="google_ads_iframe"]:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#[id^="div-gpt-ad"]
+##[id^="div-gpt-ad"]:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#ins.adsbygoogle[data-ad-client]
+##ins.adsbygoogle[data-ad-client]:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#ins.adsbygoogle[data-ad-slot]
+##ins.adsbygoogle[data-ad-slot]:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+#@#.ad-placeholder:not(#filter_ads_by_classname):not(#detect_ad_empire):not(#detect):not(.adsbox)
+#@#.ad-placeholder:not(#detect, #detect_ad_empire, #filter_ads_by_classname, .adsbox)
+##.ad-placeholder:not([style*="absolute"], [style*="fixed"], [style*="height: 1px"], [style*="height:1px"], [style*="width: 1px"], [style*="width:1px"])
+! Google's video ad script: players get a stand-in that says there is no ad, so the video starts.
+||imasdk.googleapis.com/js/sdkloader/ima3.js$script,redirect-rule=google-ima.js
+||imasdk.googleapis.com/js/sdkloader/ima3.js$xhr,redirect-rule=noop.js

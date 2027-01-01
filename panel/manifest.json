@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "Rook",
+  "version": "4.0",
+  "description": "Setup, settings, warnings and private windows.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqcQSbPQQ0Z6If6SLylIgDQlUy3PYvYk4gidewE1LiH3s2H7NeZN0Onx7kTeNUvmPesglXKa4eu1udk5DQEBomtnUhiPEJQsMSNzBig/qYLZa5pHtcJxo4p5KNdP0N/HSJixBvVmL2akdksytCyRfv5c2PE5NHqQmNPOgejbShM/asIYza4OZ5QPBd4rOmtxO7CknjuSsYvw1U/1Pz92h52EsnMQK75kRaL2jbDq0PRxlcA9xAwRaijV9LAHkULDbf/pCEUYy+NQeh4uajJ4Mc9nXoOXYqELRnswzoqSGSSH7VOfffvMouzQ58geMX92R00Qb2vZdqxkEZgimwYSuAQIDAQAB",
+  "icons": {
+    "48": "icon.png"
+  },
+  "action": {
+    "default_title": "Rook",
+    "default_popup": "panel.html",
+    "default_icon": "icon.png"
+  },
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "*://*.google.com/*", "*://*.youtube.com/*", "*://*.live.com/*", "*://*.microsoftonline.com/*", "*://*.microsoft.com/*",
+    "*://*.apple.com/*", "*://*.icloud.com/*", "*://*.github.com/*", "*://*.facebook.com/*", "*://*.messenger.com/*", "*://*.instagram.com/*",
+    "*://*.x.com/*", "*://*.twitter.com/*", "*://*.reddit.com/*", "*://*.amazon.com/*", "*://*.linkedin.com/*", "*://*.spotify.com/*", "*://*.twitch.tv/*"
+  ],
+  "incognito": "not_allowed",
+  "permissions": [
+    "bookmarks",
+    "cookies",
+    "downloads",
+    "management",
+    "storage",
+    "tabs",
+    "webNavigation"
+  ],
+  "background": {
+    "service_worker": "guard.js"
+  },
+  "options_page": "settings.html",
+  "minimum_chrome_version": "127"
+}
