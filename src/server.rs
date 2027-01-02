@@ -2,7 +2,7 @@
 //! Listens on this PC only. Everything it remembers is in memory.
 use crate::settings::{self, Store};
 use crate::vault::Vault;
-use crate::{data, engine, import, lists, profile};
+use crate::{data, engine, import, lists, profile, stream, update};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -22,8 +22,6 @@ pub struct State {
     pub pac: Mutex<String>,
     pub panel_id: String,
     pub blocked: Mutex<Vec<(String, u32)>>,
-    pub update_note: Mutex<String>,
-    pub updating: AtomicBool,
     pub store: Store,
     /// Not in private windows, which save no sign-ins.
     pub vault: Option<Arc<Vault>>,
@@ -208,9 +206,27 @@ fn answer(head: &str, body: &[u8], state: &Arc<State>) -> Answer {
         // Only from the button on the settings page, never by itself.
         "/default" => std::env::current_exe().and_then(|me| crate::shell::list_as_browser(&me)).map(|_| crate::shell::choose_default()),
         "/default/off" => Ok(crate::shell::unlist_as_browser()),
-        "/open/private" => crate::open_self("private"),
-        "/open/tor" => crate::open_self("tor"),
-        "/update" => state.start_update(),
+        "/open/private" => crate::open_self(&["private"]),
+        "/open/tor" => crate::open_self(&["tor"]),
+        "/stream/get" => {
+            stream::start_get();
+            Ok(())
+        }
+        "/stream/open" => match sent["url"].as_str().filter(|u| stream::is_address(u)) {
+            Some(url) => crate::open_self(&["stream", url]),
+            None => return missing,
+        },
+        "/stream/remove" => stream::remove(),
+        "/update" => {
+            update::ask(&state.store);
+            Ok(())
+        }
+        "/update/install" if !update::is_ready() => Err(crate::fail("There is no update to install.")),
+        "/update/install" if crate::others_open() => Err(crate::fail("Close your private and streaming windows first.")),
+        "/update/install" => {
+            *state.windows.lock().unwrap() = sent.get("windows").cloned();
+            crate::restart(state)
+        }
         _ => match path.rsplit_once('/') {
             Some(("/allow", host)) if lists::is_address(host) => crate::allow_host(host),
             Some(("/choose", name)) if settings::CHOICES.contains(&name) => state.store.choose(name),
@@ -261,31 +277,16 @@ impl State {
         let info = engine::info();
         json!({
             "blocked": *self.blocked.lock().unwrap(),
-            "on": { "bookmarks": self.store.on("bookmarks"), "downloads": self.store.on("downloads"), "extensions": self.store.on("extensions"), "popupNotice": self.store.on("popupNotice") },
+            "on": { "bookmarks": self.store.on("bookmarks"), "downloads": self.store.on("downloads"), "extensions": self.store.on("extensions"), "popupNotice": self.store.on("popupNotice"), "streaming": self.store.on("streaming") },
+            "stream": stream::state(),
             "choice": self.store.report().map_or(Value::Null, |mut r| r["choice"].take()),
             "version": env!("CARGO_PKG_VERSION"),
             "source": env!("CARGO_PKG_REPOSITORY"),
             "engine": info.version,
             "engineDays": info.age_days(),
-            "updateReady": engine::update_waiting(),
-            "updating": self.updating.load(SeqCst),
-            "note": *self.update_note.lock().unwrap(),
+            "update": update::state(),
         })
         .to_string()
-    }
-
-    fn start_update(self: &Arc<Self>) -> std::io::Result<()> {
-        if self.updating.swap(true, SeqCst) {
-            return Ok(());
-        }
-        self.update_note.lock().unwrap().clear();
-        let me = self.clone();
-        std::thread::spawn(move || {
-            let note = engine::update().unwrap_or_else(|e| format!("Update failed: {e}"));
-            *me.update_note.lock().unwrap() = note;
-            me.updating.store(false, SeqCst);
-        });
-        Ok(())
     }
 }
 
@@ -306,8 +307,6 @@ mod tests {
             password_file: Default::default(),
             panel_id: "abc".into(),
             blocked: Mutex::default(),
-            update_note: Mutex::default(),
-            updating: AtomicBool::new(false),
         })
     }
     fn status(head: &str) -> &'static str {
@@ -341,7 +340,12 @@ mod tests {
         assert_eq!(post("/settings", "https://evil.test", r#"{"danger":false}"#), "404 Not Found");
         assert_eq!(post("/settings", panel, r#"{"proxy":"evil"}"#), "404 Not Found");
         assert_eq!(post("/choose/anything", panel, ""), "404 Not Found");
+        assert_eq!(post("/stream/open", panel, r#"{"url":"https://a.test/ --no-sandbox"}"#), "404 Not Found");
+        assert_eq!(post("/stream/open", "https://evil.test", r#"{"url":"https://a.test/"}"#), "404 Not Found");
         assert_eq!(post("/restart", panel, ""), "500 Failed");
+        assert_eq!(post("/update/install", "https://evil.test", "{}"), "404 Not Found");
+        assert_eq!(post("/update/install", panel, "{}"), "500 Failed");
+        assert_eq!(post("/settings", panel, r#"{"updates":"never"}"#), "404 Not Found");
         assert_eq!(post("/lock", "https://evil.test", r#"{"old":"","new":"x"}"#), "404 Not Found");
     }
 

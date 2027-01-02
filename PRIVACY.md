@@ -19,7 +19,8 @@ Apart from the websites you open:
 | Extensions | Google's Chrome Web Store | When you add one, and to keep it up to date | Settings > Connection |
 | Spelling dictionaries | Google | When you add a language | Settings > Connection |
 | Search shortcuts such as `!w` | GitHub | Now and then | Settings > Search |
-| Updates | GitHub | Only when you press the button | Don't press it |
+| Updates | GitHub | Once a day while Rook is open. Nothing about you or your PC is sent along | Settings > About Rook: only look when I ask |
+| The streaming window | GitHub | When you choose to download it. After an engine update it is downloaded again when you close it | Settings > Site permissions > Remove |
 | Searches | The search engine you chose | When you search. Suggestions while you type are off at first | Settings > Search |
 
 Each of these sees your internet address, like any website does. Google's own addresses for statistics and reports are on Rook's block list.
@@ -27,6 +28,10 @@ Each of these sees your internet address, like any website does. Google's own ad
 ## Accounts
 
 The Accounts page looks for the cookie that each listed site sets when you are signed in. That happens on your PC and is sent nowhere. You always type your password on the site's own page, and Rook can't see it there.
+
+## The streaming window
+
+Protected video needs Widevine, a closed component from Google. It is only installed in the streaming window, and only after you press Allow. That window then asks Helium's servers for updates of it, and streaming services can use it to recognise your device. Rook's block list doesn't apply there, but the ad blocker does. Its sign-ins are kept apart from Rook's, and their key is protected in the same way.
 
 ## Private windows
 

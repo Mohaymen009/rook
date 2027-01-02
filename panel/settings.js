@@ -2,7 +2,7 @@ const BLOCK = [[3, 'Ask'], [2, 'Block']], ALLOW = [[1, 'Allow'], [2, 'Block']];
 const UBLOCK = 'chrome-extension://blockjmkbacgjkknlgpkjjiijinjdanf/dashboard.html';
 
 const CHOICES = [
-  ['speed', 'bolt', 'Speed', 'Finds sites faster, puts unused tabs to sleep and asks less.'],
+  ['speed', 'bolt', 'Speed', 'Finds sites faster and asks less.'],
   ['privacy', 'shieldLock', 'Maximum privacy and security', 'The strictest settings. Clears history when Rook closes. Heavy sites run slower.'],
   ['security', 'shieldCheck', 'Security', 'Checks programs and extensions first and blocks notifications. Sites run at full speed.'],
 ];
@@ -101,6 +101,10 @@ const SECTIONS = [
       ['sensors', 'phone', 'Read motion sensors', '', ALLOW],
       ['deviceDetails', 'letters', 'See your fonts, screens and when you’re away', '', BLOCK],
     ]],
+    ['Streaming', 'Netflix, Disney+ and others only play in an engine that is exactly as its makers signed it. Rook keeps one for them, with sign-ins of its own.', [
+      ['streaming', 'play', 'Open streaming sites in the streaming window', 'Downloaded the first time you need it'],
+      streamCard,
+    ]],
     ['', '', [{ icon: 'world', name: 'Choose for single sites', note: 'See and change what each site may do', open: 'chrome://settings/content/all' }]],
   ]],
   ['performance', 'bolt', 'Performance', [
@@ -113,7 +117,13 @@ const SECTIONS = [
     ['Always allowed', 'Things you told Rook to stop asking about.', [heldCard, () => allowedCard(['allowedBookmarks', 'allowedExtensions', 'allowedSources', 'allowedPopups'])]],
     ['Bookmarks you already have', '', [bookmarkCard]],
   ]],
-  ['about', 'info', 'About Rook', [['About Rook', '', [aboutCard]]]],
+  ['about', 'info', 'About Rook', [
+    ['About Rook', '', [aboutCard]],
+    ['Updates', 'New versions come from GitHub. They close security holes, so install them soon.', [
+      updateCard,
+      ['updates', 'download', 'When there is an update', 'Rook looks once a day. An engine update is about 200 MB', [['auto', 'Download it and tell me'], ['ask', 'Tell me first'], ['off', 'Only look when I ask']]],
+    ]],
+  ]],
 ];
 const BROWSER = [
   ['download', 'Import from a browser', 'import.html'],
@@ -281,14 +291,26 @@ function bookmarkCard() {
       make('button', 'Remove', { className: 'main', onclick: async () => { await chrome.bookmarks.remove(b.id); gone(b); } }))));
 }
 
+function streamCard() {
+  const s = now.about?.stream;
+  if (!s?.ready) return '';
+  return card(line('download', 'Streaming window', 'Downloaded. You can remove it, and your sign-ins there stay', make('button', 'Remove', { id: 'streamRemove', onclick: () => rook('/stream/remove', true).then(() => { say(''); refresh(); }, e => say(why(e))) })));
+}
+
 function aboutCard() {
   const s = now.about || {}, d = s.engineDays;
-  const note = s.updating ? 'Updating' : s.note || (s.updateReady ? 'An update is ready. Close all Rook windows and open Rook again' : d >= 21 ? 'The engine is over three weeks old. Check for security updates' : '');
   return card(
     line('tower', 'Rook ' + (s.version || ''), 'Engine ' + (s.engine || '') + (d === undefined ? '' : d ? `, installed ${d} ${d === 1 ? 'day' : 'days'} ago` : ', installed today')),
-    line('refresh', 'Updates', note || 'Rook only looks for updates when you ask', make('button', 'Check for updates', { id: 'update', disabled: !!s.updating, onclick: () => rook('/update', true).then(refresh, e => say(why(e))) })),
     row({ icon: 'code', name: 'Source code', note: 'Rook is free software. Read how it works, or report a problem', open: s.source }),
     row({ icon: 'file', name: 'Licences', note: 'The open-source work Rook is built on', open: 'chrome://credits' }));
+}
+
+function updateCard() {
+  const s = now.about || {}, busy = updateBusy(s.update), news = busy ? null : updateNews(s.update);
+  const old = s.engineDays >= 21 ? 'The engine is over three weeks old. Check for security updates' : 'Rook ' + (s.version || '');
+  const act = news ? news.act : () => rook('/update', true);
+  return card(line('refresh', news ? news.title : 'Updates', busy || news?.note || s.update?.note || old,
+    make('button', news ? news.button : 'Check for updates', { id: 'update', className: news ? 'main' : '', disabled: !!busy, onclick: () => act().then(refresh, e => say(why(e))) })));
 }
 
 /** One section, or everything that matches the search. */
@@ -330,7 +352,7 @@ async function refresh() {
     $('restart').hidden = !s.restart;
   } catch (e) { say(why(e)); }
   draw();
-  if (now.about?.updating) setTimeout(refresh, 1500);
+  if (updateBusy(now.about?.update)) setTimeout(refresh, 1000);
 }
 
 async function readLists() {

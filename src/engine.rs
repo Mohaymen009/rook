@@ -1,26 +1,29 @@
-//! Installs and updates the engine. Uses the curl, tar and signature check that come with Windows,
+//! Installs the engine. Uses the curl, tar and signature check that come with Windows,
 //! so Rook needs no network code of its own.
 use crate::{brand, fail, lists::{self, Lists}, pak, profile, root};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{fs, io};
 
-const LATEST: &str = "https://api.github.com/repos/imputnet/helium-windows/releases/latest";
-const OWN: &str = "https://api.github.com/repos/Mohaymen009/rook/releases/latest";
+const HTTPS: &str = if cfg!(feature = "testing") { "=https,http" } else { "=https" };
+const BY_VERSION: &str = "https://api.github.com/repos/imputnet/helium-windows/releases/tags/";
 const SIGNER: &str = "imput LLC";
-const NO_WINDOW: u32 = 0x0800_0000;
+/// Without a window, and only when nothing else wants the processor.
+const QUIETLY: u32 = 0x0800_0000 | 0x4000;
 const LIST_FILE: &str = "rook-blocklist.txt";
-const DANGER_FILE: &str = "rook-danger-files.txt";
+const DANGER_FILE: &str = "rook-danger-files.bin";
 const INFO_FILE: &str = "rook-engine.json";
+pub use brand::UNUSED;
 
 pub fn dir() -> PathBuf {
     root().join("engine")
 }
-fn new_dir() -> PathBuf {
+pub fn new_dir() -> PathBuf {
     root().join("engine.new")
 }
 fn old_dir() -> PathBuf {
@@ -29,10 +32,12 @@ fn old_dir() -> PathBuf {
 
 pub struct Info {
     pub version: String,
+    /// Stands for the exact contents. Two engines with the same one are the same.
+    build: String,
     installed: u64,
 }
 
-fn now() -> u64 {
+pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
@@ -43,8 +48,12 @@ impl Info {
 }
 
 pub fn info() -> Info {
-    let v: serde_json::Value = fs::read(dir().join(INFO_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    Info { version: v["version"].as_str().unwrap_or("").into(), installed: v["installed"].as_u64().unwrap_or(0) }
+    info_in(&dir())
+}
+
+pub fn info_in(dir: &Path) -> Info {
+    let v: serde_json::Value = fs::read(dir.join(INFO_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    Info { version: v["version"].as_str().unwrap_or("").into(), build: v["build"].as_str().unwrap_or("").into(), installed: v["installed"].as_u64().unwrap_or(0) }
 }
 
 pub fn blocklist() -> io::Result<Lists> {
@@ -52,7 +61,12 @@ pub fn blocklist() -> io::Result<Lists> {
 }
 
 pub fn is_dangerous_file(url: &str) -> io::Result<bool> {
-    Ok(lists::is_dangerous_file(&fs::read_to_string(dir().join(DANGER_FILE))?, url))
+    let list = match fs::read(dir().join(DANGER_FILE)) {
+        // An engine that Rook 1.0 prepared has the same list as text.
+        Err(_) => lists::pack_files(fs::read_to_string(dir().join("rook-danger-files.txt"))?.lines()),
+        Ok(list) => list,
+    };
+    Ok(lists::is_dangerous_file(&list, url))
 }
 
 /// The info file is written last, so its presence means the folder is complete.
@@ -79,7 +93,7 @@ pub fn apply_waiting() -> io::Result<()> {
 fn tool(name: &str) -> Command {
     let windows = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from("C:\\Windows"), PathBuf::from);
     let mut c = Command::new(windows.join("System32").join(name));
-    c.creation_flags(NO_WINDOW);
+    c.creation_flags(QUIETLY);
     c
 }
 
@@ -91,84 +105,58 @@ fn run(c: &mut Command, what: &str) -> io::Result<Vec<u8>> {
     Err(fail(format!("{what}: {}", String::from_utf8_lossy(&out.stderr).trim())))
 }
 
-fn parts(v: &str) -> Vec<u32> {
+pub fn parts(v: &str) -> Vec<u32> {
     v.split('.').map(|p| p.parse().unwrap_or(0)).collect()
 }
 
-fn latest(url: &str) -> io::Result<serde_json::Value> {
-    let body = run(tool("curl.exe").args(["-sS", "--fail", "--proto", "=https", "--max-time", "30", url]), "couldn't check for updates")?;
+pub fn latest(url: &str) -> io::Result<serde_json::Value> {
+    let body = run(tool("curl.exe").args(["-sS", "--fail", "--proto", HTTPS, "--max-time", "30", url]), "couldn't check for updates")?;
     Ok(serde_json::from_slice(&body)?)
 }
 
-fn download(url: &str, want: &str, to: &Path) -> io::Result<()> {
-    run(tool("curl.exe").args(["-sS", "--fail", "-L", "--proto", "=https", "--max-time", "1800", "-o"]).arg(to).arg(url), "download failed")?;
-    if sha256(to)? != want.to_ascii_lowercase() {
-        let _ = fs::remove_file(to);
-        return Err(fail("the download doesn't match its checksum"));
-    }
-    Ok(())
-}
-
-fn update_dir() -> PathBuf {
-    crate::data().join("update")
-}
-
-/// Where a newer Rook waits until the browser is closed.
-pub fn new_setup() -> PathBuf {
-    update_dir().join("RookSetup.exe")
-}
-
-/// Removes what an update left behind.
-pub fn tidy() {
-    let _ = fs::remove_dir_all(update_dir());
-}
-
-/// The address and checksum of the setup program in a release that is newer than this Rook.
-fn newer_rook(release: &serde_json::Value) -> Option<(String, String, String)> {
-    let tag = release["tag_name"].as_str()?.trim_start_matches('v');
-    if parts(tag) <= parts(env!("CARGO_PKG_VERSION")) {
-        return None;
-    }
-    let a = release["assets"].as_array()?.iter().find(|x| x["name"].as_str().is_some_and(|n| n.starts_with("RookSetup") && n.ends_with(".exe")))?;
-    Some((tag.into(), a["browser_download_url"].as_str()?.into(), a["digest"].as_str()?.strip_prefix("sha256:")?.into()))
-}
-
-/// Looks for a newer Rook first. Security fixes of the engine often come sooner, so without one
-/// it looks for a newer engine too.
-pub fn update() -> io::Result<String> {
-    if let Some((version, url, sum)) = latest(OWN).ok().as_ref().and_then(newer_rook) {
-        fs::create_dir_all(update_dir())?;
-        let part = update_dir().join("RookSetup.part");
-        download(&url, &sum, &part)?;
-        fs::rename(part, new_setup())?;
-        return Ok(format!("Rook {version} is ready. Close all Rook windows and open Rook again."));
-    }
-    let release = latest(LATEST)?;
-    let tag = release["tag_name"].as_str().unwrap_or("");
-    if tag.is_empty() {
-        return Err(fail("the update page didn't name a version"));
-    }
-    if parts(tag) <= parts(&info().version) {
-        return Ok("Up to date.".into());
-    }
+/// Address, checksum and size of the untouched engine in a release.
+pub fn windows_zip(release: &serde_json::Value) -> io::Result<(String, String, u64)> {
     let asset = release["assets"]
         .as_array()
         .and_then(|a| a.iter().find(|x| x["name"].as_str().is_some_and(|n| n.ends_with("_x64-windows.zip"))))
         .ok_or_else(|| fail("no Windows download in the new version"))?;
-    let (Some(url), Some(want)) = (asset["browser_download_url"].as_str(), asset["digest"].as_str().and_then(|d| d.strip_prefix("sha256:"))) else {
-        return Err(fail("the new version has no checksum"));
-    };
-    let work = crate::data().join("update");
-    let _ = fs::remove_dir_all(&work);
-    fs::create_dir_all(&work)?;
-    let zip = work.join("engine.zip");
-    let result = (|| {
-        download(url, want, &zip)?;
-        install(&zip)?;
-        Ok(format!("Version {tag} is ready. Close all Rook windows and open Rook again."))
-    })();
-    let _ = fs::remove_dir_all(&work);
-    result
+    match (asset["browser_download_url"].as_str(), asset["digest"].as_str().and_then(|d| d.strip_prefix("sha256:"))) {
+        (Some(url), Some(sum)) => Ok((url.into(), sum.into(), asset["size"].as_u64().unwrap_or(0))),
+        _ => Err(fail("the new version has no checksum")),
+    }
+}
+
+/// The same for the version that is installed now.
+pub fn original(version: &str) -> io::Result<(String, String, u64)> {
+    windows_zip(&latest(&format!("{BY_VERSION}{version}")).map_err(|e| fail(e.to_string().replace("check for updates", "reach GitHub")))?)
+}
+
+/// Goes on where an interrupted download stopped. `stop` ends it early and keeps what is there.
+pub fn download(url: &str, want: &str, to: &Path, stop: Option<&AtomicBool>) -> io::Result<()> {
+    let right = || Ok::<_, io::Error>(to.exists() && sha256(to)? == want.to_ascii_lowercase());
+    if right()? {
+        return Ok(());
+    }
+    let mut c = tool("curl.exe");
+    c.args(["-sS", "--fail", "-L", "--proto", HTTPS, "--connect-timeout", "30", "--speed-limit", "500", "--speed-time", "60", "-C", "-", "-o"]).arg(to).arg(url);
+    let mut child = c.stdout(Stdio::null()).stderr(Stdio::piped()).spawn()?;
+    while child.try_wait()?.is_none() {
+        if stop.is_some_and(|s| s.load(SeqCst)) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(fail("stopped"));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let out = child.wait_with_output()?;
+    if out.status.success() && right()? {
+        return Ok(());
+    }
+    // The server's answer was an error (22) or the contents are wrong. A lost connection is worth going on from.
+    if out.status.success() || matches!(out.status.code(), Some(22 | 33 | 36)) {
+        let _ = fs::remove_file(to);
+    }
+    Err(fail(if out.status.success() { "the download doesn't match its checksum".into() } else { format!("download failed: {}", String::from_utf8_lossy(&out.stderr).trim()) }))
 }
 
 fn sha256(file: &Path) -> io::Result<String> {
@@ -191,14 +179,13 @@ fn copy_dir(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Takes a Helium folder or zip and leaves a checked, prepared engine in `engine.new`.
-pub fn install(source: &Path) -> io::Result<()> {
-    let to = new_dir();
-    let _ = fs::remove_dir_all(&to);
+/// Takes a Helium folder or zip and leaves an untouched engine in `to`, after checking who signed it.
+pub fn unpack(source: &Path, to: &Path) -> io::Result<()> {
+    let _ = fs::remove_dir_all(to);
     if source.is_dir() {
-        copy_dir(source, &to)?;
+        copy_dir(source, to)?;
     } else {
-        let temp = root().join("engine.unpack");
+        let temp = to.with_extension("unpack");
         let _ = fs::remove_dir_all(&temp);
         fs::create_dir_all(&temp)?;
         if let Err(e) = run(tool("tar.exe").arg("-xf").arg(source).arg("-C").arg(&temp), "couldn't unpack") {
@@ -206,12 +193,19 @@ pub fn install(source: &Path) -> io::Result<()> {
             return Err(e);
         }
         let inner = fs::read_dir(&temp)?.flatten().map(|e| e.path()).find(|p| p.join("chrome.exe").exists());
-        fs::rename(inner.unwrap_or_else(|| temp.clone()), &to)?;
+        fs::rename(inner.unwrap_or_else(|| temp.clone()), to)?;
         let _ = fs::remove_dir_all(&temp);
     }
     for f in ["chrome.exe", "chrome.dll", "chrome_elf.dll"] {
         check_signature(&to.join(f))?;
     }
+    Ok(())
+}
+
+/// Makes Rook's engine out of an untouched one and leaves it in `engine.new`.
+pub fn install(source: &Path) -> io::Result<()> {
+    let to = new_dir();
+    unpack(source, &to)?;
     let version = fs::read_dir(&to)?
         .flatten()
         .find_map(|e| e.file_name().to_str()?.strip_suffix(".manifest").map(String::from))
@@ -234,25 +228,65 @@ pub fn install(source: &Path) -> io::Result<()> {
     if list.block.len() < 20_000 || list.danger.len() < 1_000 || files.len() < 10_000 {
         return Err(fail("the engine's filter lists are missing"));
     }
-    fs::write(to.join(DANGER_FILE), files.join("\n"))?;
+    fs::write(to.join(DANGER_FILE), lists::pack_files(files.iter().map(String::as_str)))?;
     fs::write(to.join(LIST_FILE), list.save())?;
 
     own_pages(&mut resources)?;
     brand::pages(&mut resources)?;
     fs::write(&pack, resources.to_bytes())?;
-    for e in fs::read_dir(to.join("locales"))? {
-        let file = e?.path();
-        if file.extension().is_some_and(|x| x == "pak") {
-            rename_strings(&file)?;
-        }
-    }
+    rename_all(&to, false)?;
     let report = brand::engine(&to)?;
     if !report.missing.is_empty() {
         eprintln!("Some of Rook's changes don't fit this engine: {}.", report.missing.join(", "));
     }
-    let about = serde_json::json!({ "version": version, "installed": now(), "passwords": report.passwords });
+    shrink(&to);
+    let about = serde_json::json!({ "version": version, "build": build_of(&to)?, "installed": now(), "passwords": report.passwords });
+    write_info(&to, about)
+}
+
+/// The same engine changed by the same Rook always gives the same answer, so an update can leave it where it is.
+fn build_of(dir: &Path) -> io::Result<String> {
+    fn walk(dir: &Path, name: &str, all: &mut Vec<String>) -> io::Result<()> {
+        for e in fs::read_dir(dir)?.flatten() {
+            let name = format!("{name}/{}", e.file_name().to_string_lossy());
+            if e.file_type()?.is_dir() {
+                walk(&e.path(), &name, all)?;
+            } else {
+                all.push(format!("{name} {}\n", sha256(&e.path())?));
+            }
+        }
+        Ok(())
+    }
+    let mut all = Vec::new();
+    walk(dir, "", &mut all)?;
+    all.sort();
+    Ok(Sha256::digest(all.concat()).iter().take(5).map(|b| format!("{b:02x}")).collect())
+}
+
+/// Whether an update made for this engine can leave yours alone, because it is the same or newer.
+pub fn fits(version: &str, build: &str) -> bool {
+    let mine = info();
+    !mine.version.is_empty() && ((!build.is_empty() && mine.build == build) || parts(&mine.version) > parts(version))
+}
+
+/// Written last, because it stands for a complete folder.
+pub fn write_info(to: &Path, about: serde_json::Value) -> io::Result<()> {
     profile::write(&to.join(INFO_FILE), about.to_string().as_bytes())
 }
+
+/// Lets Windows keep the files packed, which more than halves the space they take. Programs notice nothing, and it
+/// only saves space, so failing is fine.
+pub fn shrink(to: &Path) {
+    let _ = tool("compact.exe").args(["/c", "/exe:lzx", "/i", "/q"]).arg(format!("/s:{}", to.display())).output();
+}
+
+/// Rook's engine can't play protected video. Its question about that says where it does play.
+const VIDEO: [(&str, &str); 4] = [
+    ("Install Widevine to play protected content", "This page has protected video"),
+    ("Widevine is closed-source DRM software from Google.", "Rook plays protected video in its streaming window. Press the Rook button in the toolbar, then \u{201c}Open in streaming window\u{201d}. Nothing is installed here."),
+    ("Widevine can't be installed while component updates", "Press the Rook button in the toolbar, then \u{201c}Open in streaming window\u{201d}."),
+    ("Some streaming sites need Widevine to play protected video", "Rook plays protected video in its streaming window. Press the Rook button in the toolbar to open a page there."),
+];
 
 const NEW_TAB: &str = include_str!("../newtab/newtab.html");
 /// Filters that make the ad blocker harder to notice. Helium's own short list is never updated from
@@ -336,6 +370,17 @@ fn check_signature(file: &Path) -> io::Result<()> {
     Err(fail(format!("{} isn't signed by the engine's makers ({})", file.display(), out.trim())))
 }
 
+/// `stream` is for the streaming window, which keeps the question about the video component as it is.
+pub fn rename_all(to: &Path, stream: bool) -> io::Result<()> {
+    for e in fs::read_dir(to.join("locales"))? {
+        let file = e?.path();
+        if file.extension().is_some_and(|x| x == "pak") {
+            rename_strings(&file, stream)?;
+        }
+    }
+    Ok(())
+}
+
 /// Texts of the browser's own pages and menus. The authors of the engine keep their credit.
 fn renamed(text: &str) -> Option<String> {
     if text == "The Helium Authors" {
@@ -343,16 +388,18 @@ fn renamed(text: &str) -> Option<String> {
     }
     let mut out = brand::words(text).replace("helium://", "chrome://");
     if let Some(rest) = out.strip_prefix("Version $1 (") {
-        out = format!("Version {}, engine $1 ({rest}", env!("CARGO_PKG_VERSION"));
+        // Rook's own version is on its settings page. Here it would make every version's engine a different one.
+        out = format!("Engine $1 ({rest}");
     }
     (out != text).then_some(out)
 }
 
-fn rename_strings(file: &Path) -> io::Result<()> {
+fn rename_strings(file: &Path, stream: bool) -> io::Result<()> {
     let mut p = pak::Pak::parse(&fs::read(file)?)?;
     for data in p.items.values_mut() {
         let Ok(text) = String::from_utf8(pak::unpack(data)?) else { continue };
-        if let Some(new) = renamed(&text) {
+        let video = VIDEO.iter().find(|(start, _)| !stream && text.starts_with(start)).map(|(_, new)| new.to_string());
+        if let Some(new) = video.or_else(|| renamed(&text)) {
             *data = pak::repack(new.as_bytes(), data)?;
         }
     }
@@ -367,20 +414,10 @@ mod tests {
     fn names() {
         assert_eq!(renamed("About &Helium").unwrap(), "About &Rook");
         assert_eq!(renamed("Helium services").unwrap(), "Rook services");
+        assert_eq!(renamed("Dangerous$1Helium can check").unwrap(), "Dangerous$1Rook can check");
         assert!(renamed("Copyright The Helium Authors").is_none());
-        assert!(renamed("Version $1 ($4)").unwrap().ends_with(", engine $1 ($4)"));
+        assert_eq!(renamed("Version $1 ($4)").unwrap(), "Engine $1 ($4)");
         assert!(renamed(&renamed("Version $1 ($4)").unwrap()).is_none());
-    }
-
-    #[test]
-    fn only_newer_versions_of_rook() {
-        let release = |tag: &str| serde_json::json!({ "tag_name": tag, "assets": [
-            { "name": "Rook-portable.zip", "browser_download_url": "a", "digest": "sha256:1" },
-            { "name": "RookSetup-9.exe", "browser_download_url": "b", "digest": "sha256:2" } ] });
-        assert_eq!(newer_rook(&release("v99.0.1")).unwrap(), ("99.0.1".into(), "b".into(), "2".into()));
-        assert!(newer_rook(&release(concat!("v", env!("CARGO_PKG_VERSION")))).is_none());
-        assert!(newer_rook(&release("v0.9")).is_none());
-        assert!(newer_rook(&serde_json::json!({})).is_none());
     }
 
     #[test]

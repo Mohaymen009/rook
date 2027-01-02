@@ -20,9 +20,11 @@
   ],
   "incognito": "not_allowed",
   "permissions": [
+    "alarms",
     "bookmarks",
     "cookies",
     "downloads",
+    "idle",
     "management",
     "storage",
     "tabs",

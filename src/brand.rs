@@ -50,10 +50,15 @@ const FIXED: [(&str, &str); 7] = [
     ("helium_screenshot", "rook_page_capture"),
 ];
 /// Names of experimental options, which the engine shows on its page for them.
-const OPTIONS: [&str; 6] = ["noise", "split-clienthello", "update-channel", "hide-page-actions", "native-frame-materials", "containers"];
+/// "noise" on its own is left alone: it is also the name of a setting, and the engine ends itself when its
+/// settings page asks for a name it doesn't know.
+const OPTIONS: [&str; 6] = ["noise-", "split-clienthello", "update-channel", "hide-page-actions", "native-frame-materials", "containers"];
 
-/// Parts Rook has no use for: the engine's own updater, and helpers that need administrator rights.
-const UNUSED: [&str; 6] = ["helium_update_helper.exe", "elevation_service.exe", "elevated_tracing_service.exe", "chrome.exe.sig", "chrome.dll.sig", "debug.log"];
+/// Parts Rook has no use for: the engine's own updater, helpers that need administrator rights, and two that only
+/// work after the engine's own installer has told Windows about them.
+pub const UNUSED: [&str; 6] = ["helium_update_helper.exe", "elevation_service.exe", "elevated_tracing_service.exe", "notification_helper.exe", "chrome_pwa_launcher.exe", "debug.log"];
+/// The makers' proof that the two main files are theirs. It no longer fits once Rook has changed them.
+const PROOF: [&str; 2] = ["chrome.exe.sig", "chrome.dll.sig"];
 
 pub struct Report {
     pub passwords: bool,
@@ -62,7 +67,7 @@ pub struct Report {
 
 pub fn engine(dir: &Path) -> io::Result<Report> {
     let mut report = Report { passwords: false, missing: Vec::new() };
-    for name in UNUSED {
+    for name in UNUSED.iter().chain(&PROOF) {
         let _ = fs::remove_file(dir.join(name));
     }
     for e in fs::read_dir(dir)?.flatten() {
@@ -213,7 +218,9 @@ pub fn words(text: &str) -> String {
     let letter = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
     while let Some(at) = rest.find("Helium") {
         let after = &rest[at + 6..];
-        let whole = !letter(rest[..at].chars().next_back()) && !letter(after.chars().next()) && !after.starts_with(" Authors");
+        // $1 and the like stand for something else, so a name right after one stands alone.
+        let before = rest[..at].strip_suffix(|c: char| c.is_ascii_digit()).filter(|b| b.ends_with('$')).map_or(rest[..at].chars().next_back(), |_| None);
+        let whole = !letter(before) && !letter(after.chars().next()) && !after.starts_with(" Authors");
         out.push_str(&rest[..at]);
         out.push_str(if whole { "Rook" } else { "Helium" });
         rest = after;

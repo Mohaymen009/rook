@@ -19,7 +19,28 @@
 
 **Warns you in time.** Bookmarks with hidden code, downloaded programs and powerful extensions are explained in plain words before you keep them.
 
+**Plays protected video.** Netflix, Disney+ and others only play in an engine that is exactly as its makers signed it. Rook opens them in a streaming window that has one. It is downloaded the first time you need it, about 200 MB.
+
 **Lets you choose.** The first start asks whether you want speed, security or maximum privacy. Everything can be changed later.
+
+## How light is it?
+
+Measured in January 2027 on one Windows 10 PC. Lower is better, and the best of each row is bold.
+
+| | Rook 1.1 | Helium 0.23 | Brave 159 | Chrome 159 | Opera 142 |
+|---|---|---|---|---|---|
+| Space on disk | **194 MB** | 445 MB | 1,104 MB | 509 MB | 459 MB |
+| Memory with one empty tab | 195 MB | 176 MB | **122 MB** | 125 MB | 266 MB |
+| Memory with eight websites | 1,306 MB | **1,237 MB** | 1,249 MB | 1,952 MB | 2,014 MB |
+| Until the window appears | 0.34 s | **0.18 s** | 0.19 s | 0.21 s | 0.29 s |
+
+So Rook takes the least space, and with websites open it uses about a third less memory than Chrome and Opera. It is not the lightest in everything:
+
+- With an empty tab, Chrome and Brave use less. uBlock Origin keeps its lists in memory, Chrome has no ad blocker, and Brave's is part of the browser itself.
+- The window appears about 0.15 seconds later, because Rook closes its memory to other programs before anything else. That stays.
+- The differences between Rook, Helium and Brave with eight websites are smaller than the difference between two measurements of the same browser.
+
+How it was measured: each browser as it comes, with a new profile of its own and nothing added, on a desktop that wasn't shown on the screen, and at most two browsers at a time. Memory is what belongs to the browser alone (private working set). Every browser first ran for 70 seconds, because ad blockers prepare their lists then. The empty tab was measured 75 seconds after the next start, Rook twice and the others once. The eight websites were measured twice, 30 seconds after opening the last one. The window time is the middle one of five starts. Space is for one version. Chrome, Brave and Opera keep the previous one for a while too. The websites were Wikipedia, YouTube, CNN, Reddit, GitHub, The Guardian, BBC and IMDb, and their ads change, so your numbers will differ. Firefox, Edge, Vivaldi, LibreWolf, Mullvad and Zen weren't measured.
 
 ## Screenshots
 
@@ -36,17 +57,17 @@ These are pictures of the program itself. The names, passwords and accounts in t
 
 ## Install
 
-You need Windows 10 or 11, 64-bit, and about 500 MB of free space. An administrator account isn't needed.
+You need Windows 10 or 11, 64-bit, and about 500 MB of free space while it installs. Afterwards Rook takes about 195 MB. An administrator account isn't needed.
 
-1. Download `RookSetup-1.0.0.exe` from the [latest release](https://github.com/Mohaymen009/rook/releases/latest).
-2. Open it. Windows may say it protected your PC, because Rook isn't signed with a paid certificate. To be sure the file is the right one, compare its checksum with the one on the release page: `Get-FileHash RookSetup-1.0.0.exe`. Then choose **More info** and **Run anyway**.
+1. Download `RookSetup-1.1.0.exe` from the [latest release](https://github.com/Mohaymen009/rook/releases/latest).
+2. Open it. Windows may say it protected your PC, because Rook isn't signed with a paid certificate. To be sure the file is the right one, compare its checksum with the one on the release page: `Get-FileHash RookSetup-1.1.0.exe`. Then choose **More info** and **Run anyway**.
 3. Pick a folder and your shortcuts. Rook only joins Windows' list of browsers if you tick that box, and your default browser stays the same until you change it.
 
 To remove Rook, use **Installed apps** in Windows' settings. You choose whether your browsing data goes too.
 
-**Portable version.** Unpack `Rook-1.0.0-portable.zip` anywhere and open `rook.exe`. Your data stays in the folder next to it. Saved sign-ins only open on the PC they were made on, unless you set a password in Rook.
+**Portable version.** Unpack `Rook-1.1.0-portable.zip` anywhere and open `rook.exe`. Your data stays in the folder next to it. It takes about 430 MB, because its files aren't packed. Saved sign-ins only open on the PC they were made on, unless you set a password in Rook.
 
-**Updates.** Rook looks for updates only when you ask: **Settings > About Rook > Check for updates**. Browsers get security fixes often, so do this every week or two.
+**Updates.** Rook looks for a new version on GitHub once a day, downloads it in the background and tells you when it is ready. Press **Restart now** and your tabs come back, or ignore it and it is installed the next time you open Rook. In **Settings > About Rook** you can choose to be told before anything is downloaded, or to look only when you ask. On a connection with a data limit, choose one of those: most updates of Rook are under 1 MB, but an engine update is about 200 MB.
 
 ## Importing from each browser
 
@@ -62,7 +83,7 @@ The Opera and Chrome import was tested with made-up profiles in those browsers' 
 
 ## Known limitations
 
-- **Netflix, Disney+ and similar services may not play.** They only accept browsers they have approved.
+- **Netflix, Disney+ and others play in a window of their own.** You sign in there separately, and Google's Widevine component is installed there when you allow it. Some services show a lower picture quality in browsers like this one. It was tested with Google's public test video and up to Netflix's sign-in page, not with a paid account.
 - **No sync between devices.** Chrome's sync only works with Google's own keys.
 - **Not signed.** SmartScreen warns about the download, and some virus scanners may be suspicious of a new program.
 - **No browser stops every virus.** One with administrator rights, or one written for Rook, can still get through. See [SECURITY.md](SECURITY.md).
@@ -84,7 +105,7 @@ Then get the engine, and let Rook check and prepare it:
 1. Download `helium_0.23.4.1_x64-windows.zip` from the [engine's releases](https://github.com/imputnet/helium-windows/releases).
 2. Put `target\release\rook.exe` in an empty folder, for example `C:\rook-build`.
 3. Run `C:\rook-build\rook.exe install <the zip file>`. It checks the engine's signature, then adds Rook's name, pages and changes.
-4. Make the two downloads: `python setup\pack.py C:\rook-build target\release\RookSetup.exe out`.
+4. Make the downloads: `python setup\pack.py C:\rook-build target\release\RookSetup.exe out`.
 
 Where things are:
 

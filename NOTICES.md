@@ -27,4 +27,6 @@ Rook's downloads contain the work below. Rook is not made or endorsed by any of 
 
 ## Downloaded while you use it
 
+The streaming window uses a second copy of Helium, downloaded from its makers. Its two main files are unchanged, and only texts and pictures around them are Rook's. Widevine, Copyright Google, is not part of Rook. The browser downloads it after you agree to Google's terms.
+
 The list of search shortcuts comes from https://github.com/imputnet/helium-services. Names of browsers, websites and search engines belong to their owners and are only used to say what Rook works with.

@@ -1,4 +1,5 @@
-// Runs in the background. Wakes only when you add a bookmark, an extension or a download, or when a page is blocked.
+// Runs in the background. Wakes only when you add a bookmark, an extension or a download, when a page is blocked,
+// and every half hour to see whether an update is ready.
 importScripts('common.js', 'scan.js');
 
 const UBLOCK = 'blockjmkbacgjkknlgpkjjiijinjdanf';
@@ -171,6 +172,35 @@ async function explain(tabId, url) {
 chrome.webNavigation.onErrorOccurred.addListener(d => { if (d.frameId === 0) explain(d.tabId, d.url); });
 /** For pages that failed before this was running. A blocked site never loads, so its tab can only show an error. */
 const checkOpenTabs = async () => { for (const t of await chrome.tabs.query({})) explain(t.id, t.url || ''); };
+
+// Streaming
+
+chrome.webNavigation.onBeforeNavigate.addListener(async d => {
+  if (d.frameId !== 0 || !streamingSite(d.url)) return;
+  const { here = [] } = await chrome.storage.session.get('here');
+  if (here.includes(siteOf(d.url)) || !(await on('streaming'))) return;
+  chrome.tabs.update(d.tabId, { url: chrome.runtime.getURL('stream.html#') + encodeURIComponent(d.url) }).catch(() => {});
+});
+
+// Updates. The Rook program looks for them. This only passes the message on.
+
+async function tellUpdate() {
+  const u = (await rook('/state').catch(() => null))?.update, news = updateNews(u), what = news && u.step + u.version;
+  await chrome.action.setBadgeText({ text: news ? '1' : '' });
+  await chrome.action.setTitle({ title: news ? news.title : 'Rook' });
+  const told = !news || (await load('toldUpdate', '')) === what;
+  // The panel opens by itself once, in a moment when you aren't typing, watching or listening to anything.
+  if (!told && (await chrome.idle.queryState(20)) === 'idle') {
+    const win = await chrome.windows.getLastFocused({ populate: true, windowTypes: ['normal'] }).catch(() => null);
+    if (win?.focused && win.state !== 'fullscreen' && !win.tabs.some(t => t.audible)) {
+      await chrome.action.openPopup({ windowId: win.id }).then(() => save('toldUpdate', what), () => {});
+    }
+  }
+  chrome.alarms.create('update', { periodInMinutes: news && !told ? 2 : 30 });
+}
+chrome.alarms.onAlarm.addListener(tellUpdate);
+chrome.runtime.onInstalled.addListener(tellUpdate);
+chrome.runtime.onStartup.addListener(tellUpdate);
 
 // Pop-ups
 

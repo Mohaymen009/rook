@@ -14,7 +14,9 @@ mod settings;
 #[allow(dead_code)]
 mod shell;
 mod sqlite;
+mod stream;
 mod unlock;
+mod update;
 mod vault;
 
 use lists::Lists;
@@ -28,7 +30,7 @@ use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::Ordering::SeqCst;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use vault::Vault;
 use std::{fs, thread};
@@ -48,6 +50,8 @@ const PANEL_FILES: &[(&str, &[u8])] = &[
     ("ask.js", include_bytes!("../panel/ask.js")),
     ("stopped.html", include_bytes!("../panel/stopped.html")),
     ("stopped.js", include_bytes!("../panel/stopped.js")),
+    ("stream.html", include_bytes!("../panel/stream.html")),
+    ("stream.js", include_bytes!("../panel/stream.js")),
     ("style.css", include_bytes!("../panel/style.css")),
     ("scan.js", include_bytes!("../panel/scan.js")),
     ("guard.js", include_bytes!("../panel/guard.js")),
@@ -59,6 +63,7 @@ const PANEL_FILES: &[(&str, &[u8])] = &[
 const PANEL_ID: &str = include_str!("../panel/id.txt");
 const TOR_PAGE: &str = include_str!("../panel/tor.html");
 const ALLOW_FILE: &str = "allowed.txt";
+const RESTORE: &str = "--restore-last-session";
 
 pub fn fail(what: impl Into<String>) -> io::Error {
     io::Error::other(what.into())
@@ -147,10 +152,15 @@ fn tell(text: &str) {
     unsafe { MessageBoxW(std::ptr::null_mut(), wide(text).as_ptr(), wide("Rook").as_ptr(), MB_ICONINFORMATION) };
 }
 
-/// A newer setup program that `engine::update` downloaded. It takes over, and opens Rook again.
+/// Private and streaming windows use the same files, and an update can't replace those while they are open.
+pub fn others_open() -> bool {
+    in_use(&data().join("stream")) || fs::read_dir(private_root()).into_iter().flatten().flatten().any(|e| in_use(&e.path()))
+}
+
+/// A newer setup program that `update` downloaded. It takes over, and opens Rook again.
 fn hand_over() -> io::Result<bool> {
-    let setup = engine::new_setup();
-    if !setup.exists() {
+    let setup = update::setup();
+    if !setup.exists() || others_open() {
         return Ok(false);
     }
     // It deletes itself as soon as the new version starts, so a failed update isn't tried forever.
@@ -161,8 +171,8 @@ fn hand_over() -> io::Result<bool> {
     Ok(true)
 }
 
-pub fn open_self(what: &str) -> io::Result<()> {
-    Command::new(std::env::current_exe()?).arg(what).spawn().map(|_| ())
+pub fn open_self(what: &[&str]) -> io::Result<()> {
+    Command::new(std::env::current_exe()?).args(what).spawn().map(|_| ())
 }
 
 pub fn allow_host(host: &str) -> io::Result<()> {
@@ -227,7 +237,8 @@ fn launch(dir: &Path, mode: Mode, urls: &[String]) -> io::Result<u32> {
         // Only a power cut leaves this behind. Gone, it can't be mistaken for a running engine.
         let _ = fs::remove_file(lock_file(dir));
     }
-    let mut c = Command::new(engine::dir().join("chrome.exe"));
+    let engine = if mode == Mode::Stream { stream::dir() } else { engine::dir() };
+    let mut c = Command::new(engine.join("chrome.exe"));
     c.arg(format!("--user-data-dir={}", dir.display())).arg("--no-default-browser-check");
     match mode {
         Mode::Normal => {
@@ -236,12 +247,16 @@ fn launch(dir: &Path, mode: Mode, urls: &[String]) -> io::Result<u32> {
         Mode::Private | Mode::Tor => {
             c.args(["--incognito", "--no-first-run"]);
         }
+        // A window with nothing around the page, like a program of its own.
+        Mode::Stream => {
+            c.arg("--no-first-run").args(urls.first().map(|u| format!("--app={u}")));
+        }
     }
     #[cfg(feature = "testing")]
-    if let Ok(extra) = std::env::var("ROOK_SWITCHES") {
+    if let Ok(extra) = std::env::var(if mode == Mode::Stream { "ROOK_STREAM_SWITCHES" } else { "ROOK_SWITCHES" }) {
         c.args(extra.split_whitespace());
     }
-    let child = c.args(urls).spawn()?;
+    let child = c.args(if mode == Mode::Stream { &[] } else { urls }).spawn()?;
     fence::process(child.as_raw_handle() as _);
     Ok(child.id())
 }
@@ -279,6 +294,26 @@ pub fn restart(state: &Arc<server::State>) -> io::Result<()> {
     Ok(())
 }
 
+/// The open tabs, while the setup program puts a new Rook in place. Readable only for this Windows account,
+/// and deleted as soon as the new one starts.
+fn tabs_file() -> PathBuf {
+    data().join("tabs.bin")
+}
+const TABS: &[u8] = b"Rook tabs";
+
+fn keep_tabs(state: &server::State) -> io::Result<()> {
+    match state.windows.lock().unwrap().as_ref() {
+        Some(w) => profile::write(&tabs_file(), &crypt::windows_seal(w.to_string().as_bytes(), TABS, false)?),
+        None => Ok(()),
+    }
+}
+
+fn take_tabs() -> Option<serde_json::Value> {
+    let sealed = fs::read(tabs_file()).ok()?;
+    let _ = fs::remove_file(tabs_file());
+    serde_json::from_slice(&crypt::windows_seal(&sealed, TABS, true).ok()?).ok()
+}
+
 pub fn rules() -> io::Result<Lists> {
     let mut list = engine::blocklist()?;
     if !Store::new(&data()).on("danger") {
@@ -290,10 +325,23 @@ pub fn rules() -> io::Result<Lists> {
     Ok(list)
 }
 
-fn make_state(port: u16, token: String, vault: Option<Arc<Vault>>) -> io::Result<Arc<server::State>> {
-    Ok(Arc::new(server::State {
+/// Builds the script with the block lists next to everything else, so that the browser needn't wait for it to
+/// start. Its first connections do wait: the lock is only given back once the script is there.
+fn build_rules(state: &Arc<server::State>) {
+    let (state, (ready, locked)) = (state.clone(), std::sync::mpsc::channel());
+    thread::spawn(move || {
+        let mut pac = state.pac.lock().unwrap();
+        let _ = ready.send(());
+        // Without lists nothing may connect, rather than everything.
+        *pac = rules().map_or_else(|_| lists::nothing(state.port), |l| l.pac(state.port));
+    });
+    let _ = locked.recv();
+}
+
+fn make_state(port: u16, token: String, vault: Option<Arc<Vault>>) -> Arc<server::State> {
+    Arc::new(server::State {
         port,
-        pac: Mutex::new(rules()?.pac(port)),
+        pac: Default::default(),
         token,
         panel_id: PANEL_ID.trim().into(),
         store: Store::new(&data()),
@@ -303,9 +351,7 @@ fn make_state(port: u16, token: String, vault: Option<Arc<Vault>>) -> io::Result
         windows: Default::default(),
         password_file: Default::default(),
         blocked: Default::default(),
-        update_note: Default::default(),
-        updating: Default::default(),
-    }))
+    })
 }
 
 fn pac_url(s: &server::State) -> String {
@@ -346,7 +392,7 @@ fn normal(urls: &[String]) -> io::Result<()> {
         if hand_over()? {
             return Ok(());
         }
-        engine::tidy();
+        update::tidy();
         engine::apply_waiting()?;
         if !dir.join("Default").join("Preferences").exists() {
             // Without its memory this is a new browser, so the first question is asked again.
@@ -375,17 +421,30 @@ fn normal(urls: &[String]) -> io::Result<()> {
     let port = listener.local_addr()?.port();
     profile::write(&session_file, format!("{port} {token}").as_bytes())?;
 
-    let state = make_state(port, token, Some(vault.clone()))?;
+    let state = make_state(port, token, Some(vault.clone()));
+    build_rules(&state);
     let shared = state.clone();
     thread::spawn(move || server::serve(listener, shared));
+    update::keep_looking();
     let mut open = urls.to_vec();
+    if let Some(tabs) = take_tabs().filter(|_| !running && state.store.chosen()) {
+        // This is the new version, after you pressed "Restart now" in the old one.
+        *state.windows.lock().unwrap() = Some(tabs);
+        if !state.store.clears_history()? {
+            open.insert(0, RESTORE.into());
+        }
+    }
+    let mut again = false;
     loop {
         let asking = !state.store.chosen();
         if !running {
             write_panel(&state)?;
             import::apply(&data(), &dir.join("Default"), vault.secret())?;
             profile::prepare(&dir, Mode::Normal, Route::Rules(&pac_url(&state)), &format!("http://127.0.0.1:{port}"), &state.panel_id, &state.store, Some(&vault))?;
-            *state.pac.lock().unwrap() = rules()?.pac(port);
+            if again {
+                // Changed settings or newly allowed sites.
+                build_rules(&state);
+            }
         }
         let pid = launch(&dir, Mode::Normal, &open)?;
         // A browser that was already running has another number, which isn't known here.
@@ -397,7 +456,15 @@ fn normal(urls: &[String]) -> io::Result<()> {
         if !state.restart.swap(false, SeqCst) {
             break;
         }
-        running = false;
+        if update::setup().exists() && !others_open() {
+            if !asking {
+                keep_tabs(&state)?;
+            }
+            if hand_over()? {
+                break;
+            }
+        }
+        (running, again) = (false, true);
         if !open_vault(&vault)? {
             break;
         }
@@ -407,12 +474,13 @@ fn normal(urls: &[String]) -> io::Result<()> {
         } else {
             // After the first question there is nothing to bring back but the question itself.
             if !asking {
-                open = vec!["--restore-last-session".into()];
+                open = vec![RESTORE.into()];
             }
         }
         engine::apply_waiting()?;
     }
-    while state.updating.load(SeqCst) {
+    update::stop();
+    while stream::busy() {
         thread::sleep(Duration::from_secs(1));
     }
     Ok(())
@@ -466,7 +534,8 @@ fn throwaway(mode: Mode, urls: &[String]) -> io::Result<()> {
             urls.insert(0, page.display().to_string());
         } else {
             let listener = TcpListener::bind(("127.0.0.1", 0))?;
-            let state = make_state(listener.local_addr()?.port(), random_hex()?, None)?;
+            let state = make_state(listener.local_addr()?.port(), random_hex()?, None);
+            build_rules(&state);
             profile::prepare(&dir, mode, Route::Rules(&pac_url(&state)), "", "", &store, None)?;
             thread::spawn(move || server::serve(listener, state));
         }
@@ -481,11 +550,40 @@ fn throwaway(mode: Mode, urls: &[String]) -> io::Result<()> {
     result
 }
 
+/// Opens a page in the streaming window. The program that started the window stays to guard its sign-in key.
+fn streaming(urls: &[String]) -> io::Result<()> {
+    let urls = urls.get(..1).filter(|u| stream::is_address(&u[0])).ok_or_else(|| fail("The streaming window needs an address."))?;
+    let dir = data().join("stream");
+    if !in_use(&dir) {
+        stream::apply_waiting()?;
+    }
+    if !stream::ready() {
+        return Err(fail("The streaming window isn\u{2019}t set up yet."));
+    }
+    if in_use(&dir) {
+        return launch(&dir, Mode::Stream, urls).map(|_| ());
+    }
+    fs::create_dir_all(&dir)?;
+    let vault = Vault::open(data().join("stream-key.json"))?;
+    // No address of Rook's here: Helium's own server says where the video component is.
+    profile::prepare(&dir, Mode::Stream, Route::System, "", "", &Store::new(&data()), Some(&vault))?;
+    let pid = launch(&dir, Mode::Stream, urls)?;
+    if !wait_until_started(&dir) {
+        return Err(fail("The streaming window didn\u{2019}t open."));
+    }
+    guard_until_closed(&dir, &vault, pid);
+    if stream::is_old() {
+        // Without a connection the old one stays, and this is tried again the next time.
+        let _ = stream::get();
+    }
+    Ok(())
+}
+
 fn main() {
     fence::myself();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (command, rest) = match args.first().map(String::as_str) {
-        Some(c @ ("private" | "tor" | "install" | "update" | "rules")) => (c, &args[1..]),
+        Some(c @ ("private" | "tor" | "stream" | "install" | "update" | "rules")) => (c, &args[1..]),
         _ => ("", &args[..]),
     };
     // Addresses only. A link must not be able to switch engine options on.
@@ -494,11 +592,12 @@ fn main() {
     let result = match command {
         "private" => throwaway(Mode::Private, &urls),
         "tor" => throwaway(Mode::Tor, &urls),
+        "stream" => streaming(&urls),
         "install" => match rest.first() {
             Some(source) => engine::install(Path::new(source)).and_then(|_| engine::apply_waiting()),
             None => Err(fail("install needs the folder or zip of an untouched engine")),
         },
-        "update" => engine::update().map(|note| println!("{note}")),
+        "update" => update::now().map(|note| println!("{note}")),
         "rules" => engine::blocklist().map(|l| println!("{}", l.pac(1))),
         _ => normal(&urls),
     };

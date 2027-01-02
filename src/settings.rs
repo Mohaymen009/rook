@@ -55,6 +55,8 @@ const ITEMS: &[Item] = &[
     item("downloads", Rook, &["downloads"], "true", ["false", "true", "true"], SWITCH),
     item("extensions", Rook, &["extensions"], "true", ["false", "true", "true"], SWITCH),
     item("popupNotice", Rook, &["popupNotice"], "true", ["true", "true", "true"], SWITCH),
+    item("streaming", Rook, &["streaming"], "true", ["true", "true", "true"], SWITCH),
+    item("updates", Rook, &["updates"], "\"auto\"", ["", "", ""], &["\"auto\"", "\"ask\"", "\"off\""]),
     item("optimizer", Prefs, site!("javascript_optimizer"), "1", ["1", "2", "1"], ALLOW),
     item("https", Prefs, &["https_only_mode_enabled"], "false", ["true", "true", "true"], SWITCH),
     item("dns", Dns, &[], "\"system\"", ["\"cloudflare\"", "\"quad9\"", "\"quad9\""], &["\"quad9\"", "\"cloudflare\"", "\"system\""]),
@@ -85,7 +87,7 @@ const ITEMS: &[Item] = &[
     item("bangs", Prefs, &["helium.services.bangs"], "true", ["true", "true", "true"], SWITCH),
     item("search", Engine, &[], "", ["", "", ""], &["\"duckduckgo\"", "\"brave\"", "\"startpage\"", "\"mojeek\"", "\"qwant\"", "\"ecosia\"", "\"google\"", "\"bing\""]),
     item("startup", Startup, &[], "", ["", "", ""], &["1", "5"]),
-    item("memorySaver", State, &["performance_tuning.high_efficiency_mode.state"], "2", ["2", "0", "0"], &["0", "2"]),
+    item("memorySaver", State, &["performance_tuning.high_efficiency_mode.state"], "2", ["2", "2", "2"], &["0", "2"]),
 ];
 
 /// Both of these refuse to look up known malware sites. They are reached by number, each with a
@@ -218,6 +220,12 @@ impl Store {
         self.rook().is_ok_and(|v| v[id] != json!(false))
     }
 
+    /// One of Rook's own settings that isn't a switch.
+    pub fn text(&self, id: &str) -> String {
+        let stored = self.rook().ok().and_then(|v| v[id].as_str().map(String::from));
+        stored.unwrap_or_else(|| ITEMS.iter().find(|it| it.id == id).and_then(|it| value(it.default).as_str().map(String::from)).unwrap_or_default())
+    }
+
     pub fn clears_history(&self) -> io::Result<bool> {
         Ok(current(&self.files()?)["clearHistory"] == json!(true))
     }
@@ -251,15 +259,16 @@ impl Store {
         self.save(&f.rook)
     }
 
-    /// Earlier versions of Rook kept these off for good. This switches them on, once.
+    /// Earlier versions of Rook kept these off. This switches them on, once.
     pub fn add_new(&self, prefs: &mut Value, state: &mut Value) -> io::Result<()> {
         let mut rook = self.rook()?;
-        if rook[LEVEL] == json!(2) {
+        let level = rook[LEVEL].as_u64().unwrap_or(0);
+        if level >= 3 {
             return Ok(());
         }
         let mut all = choice(rook[CHOSEN].as_str().unwrap_or("security")).unwrap_or_default();
-        all.retain(|id, _| NEW.contains(&id.as_str()));
-        rook[LEVEL] = json!(2);
+        all.retain(|id, _| id == "memorySaver" || (level < 2 && NEW.contains(&id.as_str())));
+        rook[LEVEL] = json!(3);
         let mut f = Files { prefs: prefs.take(), guarded: json!({}), state: state.take(), rook };
         apply(&mut f, &all);
         (*prefs, *state) = (f.prefs, f.state);
@@ -328,6 +337,20 @@ mod tests {
     }
 
     #[test]
+    fn new_settings_are_switched_on_once() {
+        let (s, dir) = store("level");
+        s.save(&json!({ "chosen": "security", "level": 2 })).unwrap();
+        let (mut p, mut l) = (json!({ "credentials_enable_service": false }), json!({ "performance_tuning": { "high_efficiency_mode": { "state": 0 } } }));
+        s.add_new(&mut p, &mut l).unwrap();
+        // What you changed since the last version stays.
+        assert_eq!((&p["credentials_enable_service"], &l["performance_tuning"]["high_efficiency_mode"]["state"]), (&json!(false), &json!(2)));
+        l["performance_tuning"]["high_efficiency_mode"]["state"] = json!(0);
+        s.add_new(&mut p, &mut l).unwrap();
+        assert_eq!(l["performance_tuning"]["high_efficiency_mode"]["state"], 0);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn a_choice_reaches_the_browser_and_is_recognised() {
         let (s, dir) = store("choice");
         assert!(!s.chosen());
@@ -339,7 +362,7 @@ mod tests {
         assert_eq!(p["kept"], 1);
         assert_eq!(p["profile"]["default_content_setting_values"]["notifications"], 2);
         assert_eq!(l["dns_over_https"]["mode"], "secure");
-        assert_eq!(l["performance_tuning"]["high_efficiency_mode"]["state"], 0);
+        assert_eq!(l["performance_tuning"]["high_efficiency_mode"]["state"], 2);
         assert_eq!(p["profile"]["cookie_controls_mode"], 1);
         write(&dir.join("profile/Default/Preferences"), p.to_string().as_bytes()).unwrap();
         write(&dir.join("profile/Local State"), l.to_string().as_bytes()).unwrap();

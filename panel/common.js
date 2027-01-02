@@ -11,13 +11,22 @@ async function rook(path, body) {
   return text ? JSON.parse(text) : null;
 }
 
-/** Restarts the browser. Rook remembers your tabs until it is open again. */
-async function restartRook() {
+/** Restarts the browser. Rook remembers your tabs until it is open again. With another path it also installs an update. */
+async function restartRook(path = '/restart') {
   const all = await chrome.windows.getAll({ populate: true, windowTypes: ['normal'] });
   const can = url => /^(https?|chrome|chrome-extension|file):/.test(url) && url.length < 8000;
   // A tab that is still loading only has a pending address.
-  await rook('/restart', { windows: all.map(w => w.tabs.map(t => t.pendingUrl || t.url || '').filter(can)).filter(w => w.length) });
+  await rook(path, { windows: all.map(w => w.tabs.map(t => t.pendingUrl || t.url || '').filter(can)).filter(w => w.length) });
 }
+
+/** What the update is called, what it says about itself, and what its button does. Nothing when there is nothing to do. */
+function updateNews(u) {
+  const name = u?.rook ? 'Rook ' + u.version : 'Engine ' + u?.version, mb = n => Math.round(n / 1e6) || 1;
+  if (u?.step === 'ready') return { title: name + ' is ready', note: 'Restart to finish the update. Your tabs come back by themselves.', button: 'Restart now', act: () => restartRook('/update/install') };
+  if (u?.step === 'found') return { title: name + ' is out', note: (u.rook ? 'A new version of Rook' : 'Security fixes for the part that shows websites') + `. ${mb(u.size)} MB to download.`, button: 'Download', act: () => rook('/update', true) };
+  return null;
+}
+const updateBusy = u => (u?.step === 'looking' ? 'Looking for updates' : u?.step === 'getting' ? (u.size && u.got < u.size ? `Downloading, ${Math.floor(u.got / u.size * 100)}%` : 'Getting the update ready') : '');
 
 const LOST = 'Rook isn\u2019t responding. Close every window and open Rook again.';
 const why = e => (e instanceof TypeError ? LOST : e.message);
@@ -32,6 +41,14 @@ async function blockedHosts(hosts) {
 function hostOf(url) {
   try { return new URL(url).hostname; } catch { return ''; }
 }
+
+// Sites that only play in the streaming window.
+const STREAMING = {
+  'netflix.com': 'Netflix', 'disneyplus.com': 'Disney+', 'primevideo.com': 'Prime Video', 'max.com': 'HBO Max', 'hbomax.com': 'HBO Max', 'tv.apple.com': 'Apple TV',
+  'hulu.com': 'Hulu', 'paramountplus.com': 'Paramount+', 'peacocktv.com': 'Peacock', 'discoveryplus.com': 'discovery+', 'crunchyroll.com': 'Crunchyroll', 'dazn.com': 'DAZN',
+  'osnplus.com': 'OSN+', 'shahid.mbc.net': 'Shahid', 'starzplay.com': 'STARZPLAY', 'open.spotify.com': 'Spotify', 'tidal.com': 'TIDAL', 'nowtv.com': 'NOW', 'mubi.com': 'MUBI',
+};
+const streamingSite = url => { const h = hostOf(url), k = /^https?:/.test(url) && Object.keys(STREAMING).find(s => h === s || h.endsWith('.' + s)); return k ? STREAMING[k] : ''; };
 
 /** The name a site is allowed under. */
 const siteOf = url => hostOf(url).replace(/^www\./, '');

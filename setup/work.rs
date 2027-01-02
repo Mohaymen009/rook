@@ -4,20 +4,23 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::os::windows::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
 use std::time::Duration;
 use windows_sys::Win32::Storage::Compression::*;
-use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+use windows_sys::Win32::Storage::FileSystem::{GetCompressedFileSizeW, GetDiskFreeSpaceExW};
 use windows_sys::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_LocalAppData, FOLDERID_Programs, FOLDERID_UserProgramFiles};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const ENTRY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Rook";
 const MARK: &[u8] = b"ROOKPACK";
+const NO_WINDOW: u32 = 0x0800_0000;
 const UNINSTALL: &str = "uninstall.exe";
 /// Everything that setup puts in the folder. Nothing else in there is ever removed.
-const OURS: [&str; 9] = ["rook.exe", "rook.exe.old", "rook.exe.new", "engine", "engine.new", "engine.old", UNINSTALL, "LICENSE.txt", "NOTICES.txt"];
+const OURS: [&str; 11] = ["rook.exe", "rook.exe.old", "rook.exe.new", "engine", "engine.new", "engine.old", "stream", "stream.new", UNINSTALL, "LICENSE.txt", "NOTICES.txt"];
 
 #[derive(Clone, Default)]
 pub struct Plan {
@@ -83,14 +86,16 @@ fn numbers(v: &str) -> Vec<u32> {
     v.split('.').map(|p| p.parse().unwrap_or(0)).collect()
 }
 
-fn engine_version(dir: &Path) -> String {
+/// The version of the engine in this folder, and what stands for its exact contents.
+fn engine_in(dir: &Path) -> (String, String) {
     let v: Value = fs::read(dir.join("engine").join("rook-engine.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    v["version"].as_str().unwrap_or("").into()
+    let text = |name: &str| v[name].as_str().unwrap_or("").to_string();
+    (text("version"), text("build"))
 }
 
 /// Windows refuses to open a running program for writing.
 fn running(dir: &Path) -> bool {
-    [dir.join("rook.exe"), dir.join("engine").join("chrome.exe")].iter().any(|f| f.exists() && fs::OpenOptions::new().write(true).open(f).is_err_and(|e| e.raw_os_error() == Some(32)))
+    [dir.join("rook.exe"), dir.join("engine").join("chrome.exe"), dir.join("stream").join("chrome.exe")].iter().any(|f| f.exists() && fs::OpenOptions::new().write(true).open(f).is_err_and(|e| e.raw_os_error() == Some(32)))
 }
 
 fn wait_for_end(dir: &Path, seconds: u64) -> bool {
@@ -182,11 +187,45 @@ fn unpack(file: &mut File, list: &Value, dir: &Path, skip_engine: bool, progress
             rest = &rest[n..];
             left -= n as u64;
             written += n as u64;
-            progress.done.store((written * 960 / total) as u32, SeqCst);
+            progress.done.store((written * 600 / total) as u32, SeqCst);
         }
     }
     // A file may be empty and come last.
     if left > 0 { Err(broken()) } else { Ok(()) }
+}
+
+/// Lets Windows keep the engine's files packed, which more than halves the space they take. A drive that can't do
+/// that keeps them as they are.
+fn shrink(dir: &Path, progress: &Progress) -> io::Result<()> {
+    let windows = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from("C:\\Windows"), PathBuf::from);
+    let (mut c, nothing) = (Command::new(windows.join("System32").join("compact.exe")), || Stdio::null());
+    c.args(["/c", "/exe:lzx", "/i", "/q"]).arg(format!("/s:{}", dir.display())).creation_flags(NO_WINDOW);
+    let Ok(mut child) = c.stdin(nothing()).stdout(nothing()).stderr(nothing()).spawn() else { return Ok(()) };
+    while child.try_wait()?.is_none() {
+        if progress.stop.load(SeqCst) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(fail(""));
+        }
+        // It doesn't say how far it is, so the bar slows down towards the end.
+        let done = progress.done.load(SeqCst);
+        progress.done.store(done + (960 - done.min(960)) / 30, SeqCst);
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    Ok(())
+}
+
+/// What the files of Rook really take on this drive.
+fn space(dir: &Path) -> u64 {
+    fs::read_dir(dir).into_iter().flatten().flatten().map(|e| {
+        let (path, mut high) = (e.path(), 0);
+        if path.is_dir() {
+            return space(&path);
+        }
+        // SAFETY: the text is zero-terminated and the number outlives the call.
+        let low = unsafe { GetCompressedFileSizeW(crate::wide(&path).as_ptr(), &mut high) };
+        ((high as u64) << 32) + low as u64
+    }).sum()
 }
 
 /// The new version takes the old one's place. If anything goes wrong the old one comes back.
@@ -218,7 +257,13 @@ pub fn install(plan: &Plan, progress: &Progress) -> io::Result<()> {
     }
     let denied = |e: io::Error| if e.kind() == io::ErrorKind::PermissionDenied { fail("Windows doesn\u{2019}t let you put files in this folder. Choose another one.") } else { e };
     fs::create_dir_all(dir).map_err(denied)?;
-    let skip = numbers(&engine_version(dir)) > numbers(list["engine"].as_str().unwrap_or(""));
+    let ((version, build), newest) = (engine_in(dir), list["engine"].as_str().unwrap_or(""));
+    // The small update comes without an engine. The full setup puts it in again, which also repairs a damaged one.
+    let whole = list["files"].as_array().into_iter().flatten().any(|f| f[0].as_str().is_some_and(|n| n.starts_with("engine/")));
+    let skip = numbers(&version) > numbers(newest) || (!whole && !build.is_empty() && list["build"] == *build);
+    if !whole && !skip {
+        return Err(fail("This file only updates a Rook that has the same engine. Use RookSetup instead."));
+    }
     let (need, mut free) = (list["blocks"].as_array().into_iter().flatten().filter_map(|b| b[2].as_u64()).sum::<u64>() + (64 << 20), 0u64);
     // SAFETY: the text is zero-terminated and the number outlives the call.
     unsafe { GetDiskFreeSpaceExW(crate::wide(dir).as_ptr(), &mut free, null_mut(), null_mut()) };
@@ -235,6 +280,9 @@ pub fn install(plan: &Plan, progress: &Progress) -> io::Result<()> {
         if let Some(mut v) = fs::read(&about).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) {
             v["installed"] = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()).into();
             fs::write(&about, v.to_string())?;
+        }
+        if dir.join("engine.new").exists() {
+            shrink(&dir.join("engine.new"), progress)?;
         }
         swap(dir, "engine")?;
         swap(dir, "rook.exe")
@@ -268,7 +316,7 @@ pub fn install(plan: &Plan, progress: &Progress) -> io::Result<()> {
     file.seek(SeekFrom::Start(0))?;
     file.read_exact(&mut program)?;
     fs::write(dir.join(UNINSTALL), program)?;
-    let size = list["files"].as_array().into_iter().flatten().filter_map(|f| f[1].as_u64()).sum::<u64>();
+    let size = space(&dir.join("engine")) + (2 << 20);
     let (remover, path) = (dir.join(UNINSTALL).display().to_string(), dir.display().to_string());
     for (name, value) in [
         ("DisplayName", "Rook"), ("DisplayVersion", VERSION), ("Publisher", "Rook contributors"), ("InstallLocation", &path),
@@ -324,7 +372,8 @@ pub fn uninstall(dir: &Path, delete_data: bool) -> io::Result<()> {
     if !dir.join("rook.exe").exists() && !dir.join(UNINSTALL).exists() {
         return Err(fail("Rook isn\u{2019}t in this folder."));
     }
-    if running(dir) {
+    // A Rook that was closed a moment ago is still putting its things away.
+    if !wait_for_end(dir, 6) {
         return Err(fail("Rook is open. Close all its windows, then try again."));
     }
     let data = data(dir);

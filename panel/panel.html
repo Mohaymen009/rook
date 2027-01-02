@@ -6,12 +6,14 @@
 <link rel="stylesheet" href="style.css">
 <body class="panel">
 <header id="top"><div><h1>Rook</h1><small id="mode"></small></div></header>
+<div class="card" id="news" hidden></div>
 <div class="card" id="popups" hidden></div>
 <div class="card">
 <div class="total"><b id="count">0</b><span>blocked since you opened Rook</span></div>
 <ul class="hosts" id="list"></ul>
 </div>
 <div class="card">
+<button class="row" id="stream" data-icon="play" hidden><span class="text">Open in streaming window</span></button>
 <button class="row" data-open="private" data-icon="eyeOff"><span class="text">New private window</span></button>
 <button class="row" data-open="tor" data-icon="onion"><span class="text">New Tor window</span></button>
 <button class="row" id="settings" data-icon="sliders"><span class="text">Settings</span></button>

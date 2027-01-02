@@ -1,6 +1,7 @@
 """pack.py <folder with rook.exe and engine> <setup program without contents> <output folder>
 
-Makes the two downloads: RookSetup-<version>.exe and Rook-<version>-portable.zip.
+Makes the downloads: RookSetup-<version>.exe, Rook-<version>-portable.zip and the small
+RookUpdate-<version>-<engine>-<build>.exe, which has no engine. Rook takes that one by itself when its engine can stay.
 The setup program is the small program followed by its contents, packed with the compression that comes with
 Windows (LZMS), then a list of the contents, the place where that list starts, and a mark.
 """
@@ -47,28 +48,33 @@ def main(stage, program, out):
     for name, source in (('LICENSE.txt', 'LICENSE'), ('NOTICES.txt', 'NOTICES.md')):
         if os.path.exists(f'{here}/../{source}'):
             files.append((name, read(f'{here}/../{source}')))
-    whole = b''.join(b for _, b in files)
-    parts = [whole[i:i + BLOCK] for i in range(0, len(whole), BLOCK)]
-    with ThreadPoolExecutor(4) as pool:
-        packed = list(pool.map(pack, parts))
-    exe = read(program)
-    at, blocks = len(exe), []
-    for raw, small in zip(parts, packed):
-        blocks.append([at, len(small), len(raw), hashlib.sha256(small).hexdigest()])
-        at += len(small)
-    engine = json.loads(read(stage + '/engine/rook-engine.json'))['version']
-    index = json.dumps({'version': version, 'engine': engine, 'program': len(exe), 'files': [[n, len(b)] for n, b in files], 'blocks': blocks}).encode()
+    engine = json.loads(read(stage + '/engine/rook-engine.json'))
+    setup, portable, update = f'{out}/RookSetup-{version}.exe', f'{out}/Rook-{version}-portable.zip', f'{out}/RookUpdate-{version}-{engine["version"]}-{engine["build"]}.exe'
     os.makedirs(out, exist_ok=True)
-    setup, portable = f'{out}/RookSetup-{version}.exe', f'{out}/Rook-{version}-portable.zip'
-    with open(setup, 'wb') as f:
-        for b in (exe, *packed, index, struct.pack('<Q', at), MARK):
-            f.write(b)
+    write(setup, read(program), files, version, engine)
+    write(update, read(program), [f for f in files if not f[0].startswith('engine/')], version, engine)
     with zipfile.ZipFile(portable, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for n, b in files:
             z.writestr('Rook/' + n, b)
         z.writestr('Rook/portable.txt', 'Rook keeps your data in the "data" folder next to this file.\r\nDelete this file before the first start to keep it in your Windows account instead.\r\n')
-    for p in (setup, portable):
+    for p in (setup, update, portable):
         print(os.path.basename(p), os.path.getsize(p), hashlib.sha256(read(p)).hexdigest())
+
+
+def write(name, exe, files, version, engine):
+    """A setup program with these files inside."""
+    whole = b''.join(b for _, b in files)
+    parts = [whole[i:i + BLOCK] for i in range(0, len(whole), BLOCK)]
+    with ThreadPoolExecutor(4) as pool:
+        packed = list(pool.map(pack, parts))
+    at, blocks = len(exe), []
+    for raw, small in zip(parts, packed):
+        blocks.append([at, len(small), len(raw), hashlib.sha256(small).hexdigest()])
+        at += len(small)
+    index = json.dumps({'version': version, 'engine': engine['version'], 'build': engine['build'], 'program': len(exe), 'files': [[n, len(b)] for n, b in files], 'blocks': blocks}).encode()
+    with open(name, 'wb') as f:
+        for b in (exe, *packed, index, struct.pack('<Q', at), MARK):
+            f.write(b)
 
 
 if __name__ == '__main__':

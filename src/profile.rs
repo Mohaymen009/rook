@@ -12,12 +12,16 @@ pub enum Mode {
     Normal,
     Private,
     Tor,
+    /// The streaming window, which has sign-ins of its own.
+    Stream,
 }
 
 /// Where the engine sends its connections.
 pub enum Route<'a> {
     Rules(&'a str),
     Socks(u16),
+    /// The way Windows is set up.
+    System,
 }
 
 pub fn set(root: &mut Value, path: &str, value: Value) {
@@ -65,6 +69,9 @@ pub fn prepare(dir: &Path, mode: Mode, route: Route, services: &str, panel_id: &
         set(&mut s, "dns_over_https", json!({ "mode": "secure", "templates": settings::QUAD9 }));
         if mode == Mode::Normal {
             set(&mut p, "extensions.pinned_extensions", json!([panel_id, UBLOCK_ID]));
+        } else if mode == Mode::Stream {
+            // These sites remember your device. Small random changes would make it a new one every time.
+            set(&mut p, "helium.noise.enabled", json!(false));
         } else {
             let mut f = Files { prefs: p, guarded: json!({}), state: s, rook: json!({}) };
             settings::apply(&mut f, &store.strict());
@@ -80,24 +87,36 @@ pub fn prepare(dir: &Path, mode: Mode, route: Route, services: &str, panel_id: &
         store.add_new(&mut p, &mut s)?;
         store.apply_waiting(&mut p, &mut s)?;
     }
+    let stream = mode == Mode::Stream;
+    if stream && fs::read_dir(dir.join("WidevineCdm")).is_ok_and(|mut d| d.next().is_some()) {
+        // You agreed to the video component when the first site asked. This window is for nothing else.
+        set(&mut p, "profile.default_content_setting_values.helium_drm", json!(1));
+    }
     for (path, value) in [
         // Rook has its own first page.
         ("helium.completed_onboarding", json!(true)),
         // The engine asks a server for extensions and dictionaries. That server is Rook, on this PC.
         // Private windows do without.
-        ("helium.services.enabled", json!(mode == Mode::Normal)),
-        ("helium.services.user_consented", json!(mode == Mode::Normal)),
+        ("helium.services.enabled", json!(mode == Mode::Normal || stream)),
+        ("helium.services.user_consented", json!(mode == Mode::Normal || stream)),
         ("helium.services.origin_override", json!(services)),
         ("helium.services.schema_version", json!(3)),
         ("helium.services.disable_schema_alerts", json!(true)),
-        ("helium.services.browser_updates", json!(false)),
+        // Despite its name this also covers the video component, which has to stay up to date.
+        ("helium.services.browser_updates", json!(stream)),
         ("helium.services.connectivity_check", json!(false)),
         ("helium.services.ublock_assets", json!(false)),
         ("helium.services.web_push", json!(false)),
     ] {
         set(&mut p, path, value);
     }
+    if stream {
+        for part in ["bangs", "ext_proxy", "spellcheck_files"] {
+            set(&mut p, &format!("helium.services.{part}"), json!(false));
+        }
+    }
     let proxy = match route {
+        Route::System => json!({ "mode": "system" }),
         Route::Rules(url) => json!({ "mode": "pac_script", "pac_url": url, "pac_mandatory": true }),
         Route::Socks(port) => json!({ "mode": "fixed_servers", "server": format!("socks5://127.0.0.1:{port}"), "bypass_list": "" }),
     };

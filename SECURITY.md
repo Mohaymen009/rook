@@ -31,4 +31,4 @@ An exported password file is readable by anyone who opens it. Rook offers to del
 
 Downloads of Rook aren't signed with a certificate. Each release lists the SHA-256 checksums of its files. When Rook updates itself, it gets the setup program from this repository over an encrypted connection and checks its checksum. When it updates only the engine, it also checks the signature of the engine's makers before it makes its changes.
 
-Rook doesn't update by itself. Press **Check for updates** every week or two.
+Rook looks for updates once a day and tells you when one is ready. If you turned that off, press **Check for updates** every week or two. An update is trusted because it comes from this repository, so whoever controls the repository controls the updates.

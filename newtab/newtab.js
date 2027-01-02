@@ -116,8 +116,8 @@ words.onblur = close;
 words.onkeydown = e => {
   const n = result?.matches.length ?? 0;
   if (e.key === 'Enter' && !e.isComposing) {
-    // Enter can come before the browser has answered.
-    if (n && typed === words.value) visit(Math.max(chosen, 0), e);
+    // Enter can come before the browser has answered. What is listed then belongs to an earlier, shorter text.
+    if (n && result.queryId === asked && typed === words.value) visit(Math.max(chosen, 0), e);
     else { ask(); enter = e; }
   } else if (e.key === 'Escape') {
     if (n) close(); else words.value = '';

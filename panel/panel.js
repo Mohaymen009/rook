@@ -26,6 +26,12 @@ async function showPopups() {
   }));
 }
 
+/** For pages with protected video. Rook can't see which pages have that, so it offers it on every site. */
+chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
+  $('stream').hidden = !/^https:/.test(tab?.url || '');
+  $('stream').onclick = () => chrome.tabs.create({ url: chrome.runtime.getURL('stream.html#') + encodeURIComponent(tab.url), index: tab.index + 1 }).then(() => close());
+});
+
 $('settings').onclick = () => chrome.runtime.openOptionsPage(() => close());
 
 function line([host, times]) {
@@ -41,21 +47,36 @@ function line([host, times]) {
   return li;
 }
 
+/** An update you can install or download. */
+function showNews(news) {
+  $('news').hidden = !news;
+  if (!news) return $('news').replaceChildren();
+  const d = make('div', '', { className: 'popup' }), b = make('div', '', { className: 'buttons' });
+  b.append(make('button', news.button, { className: 'main', onclick: () => news.act().then(show, e => say(why(e))) }),
+    make('button', 'What\u2019s new', { onclick: () => chrome.tabs.create({ url: source + '/releases' }).then(() => close()) }));
+  d.append(make('b', news.title), make('p', news.note), b);
+  $('news').replaceChildren(d);
+}
+
+let source;
 async function show() {
   let s;
   try { s = await rook('/state'); } catch (e) { return say(why(e)); }
+  source = s.source;
   $('list').replaceChildren(...s.blocked.slice(0, 50).map(line));
   $('count').textContent = s.blocked.reduce((n, [, times]) => n + times, 0).toLocaleString();
   $('list').hidden = !s.blocked.length;
   $('mode').textContent = MODES[s.choice] || 'Your own settings';
   const d = s.engineDays;
   $('engine').textContent = 'Engine ' + s.engine;
-  $('update').disabled = s.updating;
-  $('update').textContent = s.updating ? 'Updating' : 'Check for updates';
-  if (s.note) say(s.note);
-  else if (s.updateReady) say('An update is ready. Close all Rook windows and open Rook again.');
-  else if (d >= 21 && !allowed.size) say('The engine is over three weeks old. Check for security updates.');
-  if (s.updating) setTimeout(show, 1500);
+  const busy = updateBusy(s.update), news = busy ? null : updateNews(s.update);
+  $('update').disabled = !!busy;
+  $('update').hidden = !!news;
+  $('update').textContent = busy || 'Check for updates';
+  showNews(news);
+  if (s.update.note) say(s.update.note);
+  else if (d >= 21 && !news && !allowed.size) say('The engine is over three weeks old. Check for security updates.');
+  if (busy) setTimeout(show, 1000);
 }
 drawIcons();
 $('top').prepend(icon('tower', 'tower'));

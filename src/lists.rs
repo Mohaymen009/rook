@@ -29,6 +29,11 @@ function has(s,k){var lo=0,hi=s.length/6;while(lo<hi){var m=(lo+hi)>>1,w=s.subst
 function FindProxyForURL(u,h){h=h.toLowerCase();if(h.slice(-1)===".")h=h.slice(0,-1);while(h.indexOf(".")>0){var k=code(h);if(has(D,k))return "PROXY 127.0.0.1:%PORT%";if(has(A,k))return "DIRECT";if(has(B,k))return "PROXY 127.0.0.1:%PORT%";h=h.slice(h.indexOf(".")+1)}return "DIRECT"}
 "#;
 
+/// The script for when there are no lists: every connection ends at Rook.
+pub fn nothing(port: u16) -> String {
+    format!("function FindProxyForURL(){{return \"PROXY 127.0.0.1:{port}\"}}")
+}
+
 /// Must match `code` in the script above.
 fn code(host: &str) -> String {
     let (mut a, mut b) = (0x811c_9dc5_u32, 0x9e37_79b9_u32);
@@ -109,14 +114,45 @@ fn parents(host: &str) -> impl Iterator<Item = &str> {
     std::iter::successors(Some(host), |h| h.split_once('.').map(|(_, p)| p)).filter(|h| h.contains('.'))
 }
 
+/// FNV-1a, one letter at a time.
+fn add(code: u64, letter: u8) -> u64 {
+    (code ^ letter as u64).wrapping_mul(0x0100_0000_01b3)
+}
+const EMPTY: u64 = 0xcbf2_9ce4_8422_2325;
+
+/// Stores the addresses of dangerous files as sorted numbers of 8 bytes, a tenth of what the text takes.
+pub fn pack_files<'a>(files: impl Iterator<Item = &'a str>) -> Vec<u8> {
+    let codes: BTreeSet<u64> = files.map(|f| f.bytes().fold(EMPTY, add)).collect();
+    codes.iter().flat_map(|c| c.to_le_bytes()).collect()
+}
+
+fn listed(list: &[u8], code: u64) -> bool {
+    let (mut low, mut high) = (0, list.len() / 8);
+    while low < high {
+        let middle = (low + high) / 2;
+        match u64::from_le_bytes(list[middle * 8..middle * 8 + 8].try_into().unwrap()).cmp(&code) {
+            std::cmp::Ordering::Equal => return true,
+            std::cmp::Ordering::Less => low = middle + 1,
+            std::cmp::Ordering::Greater => high = middle,
+        }
+    }
+    false
+}
+
 /// True if this exact address, or something below it, is on the list of dangerous files.
-pub fn is_dangerous_file(list: &str, url: &str) -> bool {
+pub fn is_dangerous_file(list: &[u8], url: &str) -> bool {
     let Some((_, rest)) = url.split_once("://") else { return false };
     let (host, path) = rest.split_at(rest.find(['/', '?', '#']).unwrap_or(rest.len()));
     let host = host.rsplit('@').next().unwrap_or("").to_ascii_lowercase();
-    let names: Vec<String> = parents(&host).map(|h| format!("{h}{path}")).collect();
-    let ends = |after: &str| after.chars().next().is_none_or(|c| !(c.is_ascii_alphanumeric() || "_-.%".contains(c)));
-    list.lines().any(|rule| names.iter().any(|n| n.strip_prefix(rule).is_some_and(ends)))
+    let ends = |next: Option<&u8>| next.is_none_or(|c| !(c.is_ascii_alphanumeric() || b"_-.%".contains(c)));
+    let found = parents(&host).any(|h| {
+        let (name, mut code) = (format!("{h}{path}").into_bytes(), EMPTY);
+        name.iter().enumerate().any(|(i, letter)| {
+            code = add(code, *letter);
+            ends(name.get(i + 1)) && listed(list, code)
+        })
+    });
+    found
 }
 
 impl Lists {
@@ -273,11 +309,13 @@ mod tests {
         let (hosts, files) = read_danger("||bad.test^$document\n||fake.test^$doc\n||1.2.3.4^$document\n||maybe.test^$doc,domain=x.test\n||share.test/u/evil.zip^$document\n||pics.test/a.js$script\n||raw.test^");
         assert_eq!(hosts.into_iter().collect::<Vec<_>>(), ["1.2.3.4", "bad.test", "fake.test", "raw.test"]);
         assert_eq!(files, ["share.test/u/evil.zip"]);
-        let list = files.join("\n");
+        let list = pack_files(files.iter().map(String::as_str).chain(["other.test/a", "z.test/b"]));
+        assert_eq!(list.len(), 24);
+        assert!(!is_dangerous_file(&[], "https://share.test/u/evil.zip"));
         assert!(is_dangerous_file(&list, "https://share.test/u/evil.zip"));
         assert!(is_dangerous_file(&list, "http://www.share.test/u/evil.zip?x=1"));
         assert!(!is_dangerous_file(&list, "https://share.test/u/evil.zip2"));
-        assert!(!is_dangerous_file(&list, "https://share.test/u/"));
+        assert!(is_dangerous_file(&list, "https://z.test/b/c") && !is_dangerous_file(&list, "https://share.test/u/"));
         assert!(!is_dangerous_file(&list, "https://notshare.test/u/evil.zip"));
     }
 
